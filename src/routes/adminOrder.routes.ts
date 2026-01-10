@@ -1,17 +1,56 @@
 import { Router } from "express";
-import {
-  getAllOrders,
-  updateOrderStatus,
-  searchOrders,
-} from "../controllers/adminOrder.controller";
-import { isAdmin, isAuth } from "../middlewares/isAuth";
+import prisma from "../utils/prisma";
+import { getIO } from "../socket";
+import { OrderStatus } from "@prisma/client";
+import { isAuth } from "../middlewares/isAuth";
 
 const router = Router();
 
-router.use(isAuth, isAdmin);
+/* Get all orders */
+router.get("/", isAuth, async (req, res) => {
+  const { search, status } = req.query;
 
-router.get("/", getAllOrders);
-router.get("/search", searchOrders);
-router.patch("/:orderId/status", updateOrderStatus);
+  const statusFilter =
+    status && Object.values(OrderStatus).includes(status as OrderStatus)
+      ? (status as OrderStatus)
+      : undefined;
+
+  const orders = await prisma.order.findMany({
+    where: {
+      status: statusFilter,
+      items: search
+        ? {
+            some: {
+              menuItem: {
+                name: { contains: String(search), mode: "insensitive" },
+              },
+            },
+          }
+        : undefined,
+    },
+    include: {
+      user: true,
+      items: { include: { menuItem: true } },
+      address: true,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  res.json({ orders });
+});
+
+/* Update order status */
+router.put("/:id/status", isAuth, async (req, res) => {
+  const { status } = req.body;
+
+  const order = await prisma.order.update({
+    where: { id: req.params.id },
+    data: { status },
+  });
+
+  getIO().emit("order-updated", order);
+
+  res.json({ success: true, order });
+});
 
 export default router;

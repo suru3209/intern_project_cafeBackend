@@ -1,0 +1,50 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const prisma_1 = __importDefault(require("../utils/prisma"));
+const socket_1 = require("../socket");
+const client_1 = require("@prisma/client");
+const isAuth_1 = require("../middlewares/isAuth");
+const router = (0, express_1.Router)();
+/* Get all orders */
+router.get("/", isAuth_1.isAuth, async (req, res) => {
+    const { search, status } = req.query;
+    const statusFilter = status && Object.values(client_1.OrderStatus).includes(status)
+        ? status
+        : undefined;
+    const orders = await prisma_1.default.order.findMany({
+        where: {
+            status: statusFilter,
+            items: search
+                ? {
+                    some: {
+                        menuItem: {
+                            name: { contains: String(search), mode: "insensitive" },
+                        },
+                    },
+                }
+                : undefined,
+        },
+        include: {
+            user: true,
+            items: { include: { menuItem: true } },
+            address: true,
+        },
+        orderBy: { createdAt: "desc" },
+    });
+    res.json({ orders });
+});
+/* Update order status */
+router.put("/:id/status", isAuth_1.isAuth, async (req, res) => {
+    const { status } = req.body;
+    const order = await prisma_1.default.order.update({
+        where: { id: req.params.id },
+        data: { status },
+    });
+    (0, socket_1.getIO)().emit("order-updated", order);
+    res.json({ success: true, order });
+});
+exports.default = router;

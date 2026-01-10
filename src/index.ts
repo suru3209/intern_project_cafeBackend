@@ -2,16 +2,25 @@ import express from "express";
 import cors from "cors";
 import session from "express-session";
 import dotenv from "dotenv";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import http from "http";
+
 import authRoutes from "./routes/auth.routes";
 import categoryRoutes from "./routes/category.routes";
 import menuRoutes from "./routes/menu.routes";
 import userRoutes from "./routes/user.routes";
 import orderRoutes from "./routes/order.routes";
-import adminOrderRoutes from "./routes/adminOrder.routes";
 import invoiceRoutes from "./routes/invoice.routes";
 import addressRoutes from "./routes/address.routes";
-import http from "http";
+
+import adminAuthroutes from "./routes/adminAuth.routes";
+import adminOrderRoutes from "./routes/adminOrder.routes";
+import adminProductRoutes from "./routes/adminProduct.routes";
+
 import { initSocket } from "./socket";
+
+dotenv.config();
 
 declare module "express-session" {
   interface SessionData {
@@ -20,22 +29,39 @@ declare module "express-session" {
   }
 }
 
-dotenv.config();
-
 const app = express();
-
 const server = http.createServer(app);
 
-// 🔥 init socket
+// 🔥 Socket Init
 initSocket(server);
+
+// ====================
+// 🔐 SECURITY MIDDLEWARE
+// ====================
+app.use(helmet());
 
 app.use(
   cors({
-    origin: "http://localhost:3000",
+    origin: process.env.CLIENT_URL, // production me apna domain
     credentials: true,
   })
 );
+
+// ====================
+// 🚫 RATE LIMIT
+// ====================
+app.use(
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+  })
+);
+
+// ====================
+// 🧠 BODY + SESSION
+// ====================
 app.use(express.json());
+
 app.use(
   session({
     name: "aniicones.sid",
@@ -44,27 +70,61 @@ app.use(
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      secure: false,
+      secure: false, // production me true
       maxAge: 1000 * 60 * 60 * 24,
+      sameSite: "lax",
     },
   })
 );
+
+// ====================
+// 📁 STATIC FILES
+// ====================
+app.use("/uploads", express.static("uploads"));
+
+// ====================
+// 🚀 ROUTES
+// ====================
 app.use("/api/auth", authRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/categories", categoryRoutes);
 app.use("/api/menu", menuRoutes);
 app.use("/api/user", userRoutes);
-app.use("/api/admin/orders", adminOrderRoutes);
 app.use("/api/invoice", invoiceRoutes);
 app.use("/api/addresses", addressRoutes);
 
-//port 8080
-const PORT = process.env.PORT || 8080;
+// ADMIN
+app.use("/api/admin/auth", adminAuthroutes);
+app.use("/api/admin/orders", adminOrderRoutes);
+app.use("/api/admin/products", adminProductRoutes);
 
+// ====================
+// 🏠 ROOT
+// ====================
 app.get("/", (req, res) => {
-  res.send("hi suru i love coding");
+  res.send("Aniicones Cafe Backend Running 🚀");
 });
 
+// ====================
+// ❌ 404 HANDLER
+// ====================
+app.use((req, res) => {
+  res.status(404).json({ message: "Route not found" });
+});
+
+// ====================
+// ⚠️ ERROR HANDLER
+// ====================
+app.use((err: any, req: any, res: any, next: any) => {
+  console.error(err);
+  res.status(500).json({ message: "Internal Server Error" });
+});
+
+// ====================
+// 🔥 START SERVER
+// ====================
+const PORT = process.env.PORT || 8080;
+
 server.listen(PORT, () => {
-  console.log("server is running from post = ", PORT);
+  console.log(`🚀 Server running on port ${PORT}`);
 });
